@@ -3221,14 +3221,19 @@ function journal書けないわけ(storeId) {
   }
   const 写真 = !!(cashEdit.pending || cashEdit.photo || cashEdit.photoJob);
   if (!cashEdit.j && !journal手あり() && !写真) {
-    return { 色: '灰', 種: '写真まだ', 行: ['ジャーナルの写真を撮ると、ここに「ジャーナルの5つを日報に書く」が出ます'] };
+    // ★写真がなくても、上の表に紙の数を全部打てば書けます（ko-dai さん・2026-11-30）
+    return { 色: '灰', 種: '写真まだ', 行: ['ジャーナルの写真を撮るか、上の表に紙の数を打つと、ここに「ジャーナルの5つを日報に書く」が出ます'] };
   }
   if (!journal書ける(storeId)) {
+    // ★まだ入っていない欄の名前を出します（全部手で打つ日に、どこが足りないか分かるように。2026-11-30）
+    const 要る = JOURNAL_要る[journalFormatOf(storeId)] || [];
+    const 足りない = journal行の数(storeId).filter((x) => 要る.indexOf(x.もと) >= 0 && x.紙 === null).map((x) => x.row.name);
     return {
       色: '赤', 種: '読めない',
-      行: ['★ジャーナルを読み取れていないので、日報に書けません',
+      行: [写真 || cashEdit.j ? '★ジャーナルを読み取れていないので、日報に書けません' : '★まだ日報に書けません：上の表に、紙の数を打ってください',
         cashEdit.jwhy || '',
-        '写真を撮り直すか、紙を見て、上の表の左の欄に数を打ってください'].filter(Boolean),
+        足りない.length ? `入っていない欄：${足りない.join('・')}` : '',
+        `写真を${写真 || cashEdit.j ? '撮り直す' : '撮る'}か、紙を見て、上の表の左の欄に数を打ってください`].filter(Boolean),
     };
   }
   const 合 = journal支払の合計(storeId);
@@ -3410,7 +3415,7 @@ function journal書けた具合(storeId, dateStr) {
         if (休み) { 出.push({ ...一つ, 様: '休み', 文: '定休日です' }); return; }
         const わけ = journal書けないわけ(storeId);
         出.push({ ...一つ, 様: 'まだ',
-          文: 'まだ書いていません' + (わけ && わけ.種 === '写真まだ' ? '（写真を撮ると書けます）'
+          文: 'まだ書いていません' + (わけ && わけ.種 === '写真まだ' ? '（写真を撮るか、表に紙の数を打つと書けます）'
             : わけ && わけ.色 === '赤' ? '（上の赤い札を見てください）' : '') });
         return;
       }
@@ -3686,9 +3691,10 @@ function renderNippouBox(done) {
   const on = JOURNAL_STORES.includes(state.storeId);
   // 読み取りの5つの表と検算は、写真を読んでからです
   /* ★読み取りがまるごと失敗した日も、**手で直せるように表を出します**（2026-09-16）。
-       写真がある（撮った・記録した）なら出します。読んでいる最中は出しません。 */
-  const yomi = !!cashEdit.j || journal手あり()
-    || (!!(cashEdit.pending || cashEdit.photo || cashEdit.photoJob) && !cashEdit.busy);
+     ★★写真がなくても出します（ko-dai さんの指示・2026-11-30「ジャーナルの写真を撮って入力されるものが、
+       全て手打ちでも提出できるように」）。前は写真があるときだけで、撮れない・読めない日は打つ場所がありませんでした。
+       読んでいる最中だけは出しません（手で打った数があれば出します）。 */
+  const yomi = !!cashEdit.j || journal手あり() || !cashEdit.busy;
   el.cashNippouBox.classList.toggle('is-hidden', !on);
   if (!on) {
     // ★隠すときは中身も消します。残しておくと、次に出たときに
@@ -3698,6 +3704,7 @@ function renderNippouBox(done) {
     el.cashCheckMark.textContent = '';
     setNippouMsg('');
     journal書けない札(null);
+    renderGrossBox(false);
     renderNippouWhere();     // ★書かない店舗では、行き先の札も消します
     return;
   }
@@ -3787,6 +3794,7 @@ function renderNippouBox(done) {
   //   ★入れ物は index.html ではなく、ここで出し入れします
   const 表 = el.cashNippou.parentNode;          // <table class="cash-nippou">
   if (表) 表.classList.toggle('is-hidden', !yomi);
+  renderGrossBox(yomi);    // ★税込売上を手で打つ欄（表のすぐ上。2026-11-30）
   if (!yomi) {
     el.cashNippou.innerHTML = '';
     el.cashChecks.textContent = '';
@@ -3846,17 +3854,21 @@ function renderNippouGate() {
   }
   if (手) {
     const 名 = journal行の数(state.storeId).filter((x) => x.手入力).map((x) => x.row.name);
+    if ((cashEdit.手 || {}).gross !== undefined) 名.unshift('税込売上');
     say.push(`★手で直した数：${名.join('・')}`);
   }
   if (!ok && !書ける) {
-    say.push('数がちがう欄や読めなかった欄は、紙を見て左の欄に打ってください（空にすると読み取りに戻ります）');
+    say.push(cashEdit.j
+      ? '数がちがう欄や読めなかった欄は、紙を見て左の欄に打ってください（空にすると読み取りに戻ります）'
+      : '写真を撮るか、紙を見て左の欄に打ってください（表の上の「税込売上」も打つと、合計を確かめて書けます）');
   }
   if (ok) {
     say.push(checks.map((c) => c.name).join('　'));
   } else {
     if (cashEdit.jwhy) say.push(cashEdit.jwhy);
     // 写真が切れているだけなら、撮り直せば済みます。式の中身までは出しません
-    if (!cashEdit.jcut) {
+    // ★読み取りがない（写真なし・全部手で打つ）日は、読み取った文字を送ってもらうことはありません（2026-11-30）
+    if (cashEdit.j && !cashEdit.jcut) {
       bad.forEach((c) => say.push(`${c.name}（${c.left} / ${c.right}）`));
       say.push('下の「読み取った文字を見る」を送っていただければ、読み方を直します');
     }
@@ -7239,26 +7251,34 @@ const JOURNAL_合計の外 = ['net', 'guests'];
  */
 function journal支払の合計(storeId, 編 = cashEdit) {
   const j = 編.j || {};
-  const 売上 = (typeof j.gross === 'number' && Number.isFinite(j.gross)) ? j.gross : null;
+  /* ★手で打った税込売上（表の上の欄。cashEdit.手.gross）があれば、そちらを先に使います（2026-11-30）。
+       写真が読めない・撮れない日は税込売上が分からず、ここで必ず止まっていました */
+  const 手の売上 = (() => {
+    const h = (編.手 || {}).gross;
+    const n = (h === null || h === undefined || h === '') ? null : cashMinusNum(h);
+    return (typeof n === 'number' && Number.isFinite(n)) ? n : null;
+  })();
+  const 売上 = 手の売上 !== null ? 手の売上
+    : (typeof j.gross === 'number' && Number.isFinite(j.gross)) ? j.gross : null;
   const 行たち = journal行の数(storeId, 編).filter((x) => JOURNAL_合計の外.indexOf(x.row.key) < 0);
   const 合計 = 行たち.reduce((a, x) => {
     const n = typeof x.紙 === 'number' ? x.紙 : cashMinusNum(x.紙);
     return a + (Number.isFinite(n) ? n : 0);
   }, 0);
   const 読めない = 行たち.filter((x) => x.紙 === null && !x.row.手).map((x) => x.row.name);
-  if (売上 === null) return { ok: false, 合計, 売上: null, 差: null, 読めない };
-  return { ok: 合計 === 売上, 合計, 売上, 差: 合計 - 売上, 読めない };
+  if (売上 === null) return { ok: false, 合計, 売上: null, 差: null, 読めない, 手: false };
+  return { ok: 合計 === 売上, 合計, 売上, 差: 合計 - 売上, 読めない, 手: 手の売上 !== null };
 }
 
 /** 合わないときの文（札とボタンを押したときの知らせの両方で使います） */
 function journal合計の文(合) {
   if (合.売上 === null) {
-    return ['★日報に書けません：税込売上が読めていないので、合計を確かめられません',
-      '写真を撮り直してください'];
+    return ['★日報に書けません：税込売上が分からないので、合計を確かめられません',
+      '写真を撮り直すか、表の上の「税込売上」の欄に、紙の総売上を打ってください'];
   }
   const 円 = (n) => `¥${cashText(Math.abs(n))}`;
   const 行 = ['★日報に書けません：支払いの合計が税込売上と合いません',
-    `表の合計 ${円(合.合計)} ／ 税込売上 ${円(合.売上)} ／ 差 ${円(合.差)}（${合.差 < 0 ? '足りません' : '多すぎます'}）`];
+    `表の合計 ${円(合.合計)} ／ 税込売上 ${円(合.売上)}${合.手 ? '（手で打った数）' : ''} ／ 差 ${円(合.差)}（${合.差 < 0 ? '足りません' : '多すぎます'}）`];
   // ★読めなかった支払いの欄（—）があれば、先にそれを出します（2026-09-27、おいでんテラスの紙で、支払いが1つも読めない読み取りがありました）
   if (合.差 < 0 && 合.読めない && 合.読めない.length) {
     行.push(`読めなかった欄（${合.読めない.join('・')}）を、紙を見て入れてください`);
@@ -7444,6 +7464,63 @@ function journal記録の現金を表へ写す() {
   cashHandSave();
   renderNippouTable();
   renderNippouGate();
+}
+
+/**
+ * 税込売上（紙の総売上）を手で打つ欄（ko-dai さんの指示・2026-11-30）
+ *
+ *  「ジャーナルの写真を撮って入力されるものが、全て手打ちでも提出できるようにしてください」
+ *
+ * ★日報には書きません。「支払いの合計 ＝ 税込売上」の確かめ（journal支払の合計）にだけ使います。
+ *   写真が読めない・撮れない日は税込売上が分からず、表を全部打っても「合計を確かめられません」で止まっていました。
+ * ★置き場は手で直した数と同じ cashEdit.手.gross です（率の表の税込売上 journal率の売上 も、ここを先に見ます）。
+ * ★読み取れた税込売上は、欄のうすい字で見せます。打つと読み取りより打った数が勝ち、空にすると読み取りに戻ります。
+ * ★入れ物は index.html でなく、ここで作って表のすぐ上に差し込みます（index.html は本部のファイル）。
+ */
+function renderGrossBox(出す) {
+  const 表 = el.cashNippou && el.cashNippou.parentNode;
+  if (!表 || !表.parentNode) return;
+  let 箱 = document.getElementById('cashGrossBox');
+  if (!箱) {
+    if (!出す) return;
+    箱 = document.createElement('div');
+    箱.id = 'cashGrossBox';
+    箱.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 8px';
+    const 名 = document.createElement('span');
+    名.textContent = '税込売上（紙の総売上）';
+    名.style.cssText = 'font-weight:700;font-size:14px';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.inputMode = 'numeric';
+    input.autocomplete = 'off';
+    input.dataset.te = 'gross';
+    input.dataset.name = '税込売上';
+    input.setAttribute('aria-label', '税込売上（紙の総売上）');
+    // ★16px 未満だと、iOS が触ったときに画面を勝手に拡大します（表の欄と同じ）
+    Object.assign(input.style, {
+      fontSize: '16px', width: '8.5em', textAlign: 'right',
+      boxSizing: 'border-box', padding: '4px 6px', border: '1px solid #d8d8d8', borderRadius: '6px',
+    });
+    cash式の欄にする(input);   // ★押したら式・離れたら答え
+    input.addEventListener('input', () => journal手を入れた('gross', input));
+    input.addEventListener('blur', () => {
+      cashHandSave(true);
+      setTimeout(() => { if (!cashTyping(input)) renderGrossBox(true); }, 0);
+    });
+    calcPadBind(input);       // ★自前のテンキー（確定で、下の表の欄へ進みます）
+    const 注 = document.createElement('div');
+    注.style.cssText = 'flex-basis:100%;font-size:12px;color:var(--text-sub)';
+    注.textContent = '支払いの合計と見くらべる数です（日報には書きません）。読み取れていれば、打たなくて大丈夫です';
+    箱.append(名, input, 注);
+    表.parentNode.insertBefore(箱, 表);
+  }
+  箱.style.display = 出す ? '' : 'none';
+  if (!出す) return;
+  const input = 箱.querySelector('input');
+  const h = (cashEdit.手 || {}).gross;
+  const 読んだ = cashEdit.j && typeof cashEdit.j.gross === 'number' ? cashEdit.j.gross : null;
+  input.placeholder = 読んだ !== null ? cashText(読んだ) : '紙の総売上';
+  if (!cashTyping(input)) cash式を出す(input, (h === undefined || h === null) ? '' : cashText(h));
 }
 
 function renderNippouTable() {
