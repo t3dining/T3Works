@@ -2520,7 +2520,34 @@ function seisanPayRows(lines, から) {
  * ★順番で結ぶのは危ういので、**必ず紙の合計で検算します**。
  *   合わなければ使いません。
  */
-function seisanDetailRows(lines, から) {
+/**
+ * 明細の終わり（ドロアの欄の手前。なければ紙の終わり）
+ *
+ * ★★2026-11-30 の紙から、明細の下に「[ドロア]」の欄（釣銭準備金・現金売上・入金・出金・現金有高・
+ *   金種ごとの枚数・理論有高・過不足金）が出るようになりました（ko-dai さん「今日全然読み取れない」）。
+ *   明細は紙の一番下まで読んでいたので、ドロアの金額（釣銭準備金など）まで明細の金額に数え、
+ *   名前と金額の数が合わずに**明細が丸ごと読めません**でした（クレジット・iD・QUICPay が空 → 日報に書けない）。
+ * ★見出しの「[ドロア]」では切りません。OCR が見出しを明細の名前と金額のあいだに挟むことがあるためです：
+ *       クレジット・iD・QUICPay / [ドロア] / 1点 ◯,◯◯◯円 / 釣銭準備金 / ◯◯,◯◯◯円 …
+ *   切る目印は2つです：
+ *     ・ドロアの中身の名前（釣銭準備金・現金売上 …）の行
+ *     ・ドロアの見出しのあとに来た、**「◯点」の付かない金額**の行（明細の金額は「◯点 ◯◯円」、ドロアの金額は点が付かない）
+ *   2つ目があるので、ドロアの名前を読みちがえても（釣銭準備金 → 釣銭準備全）、その下の金額で切れます（試験の k1130d_t1）。
+ * ★切りそこねても、まちがった数は入りません（名前と金額の数が合わず、明細を読まないだけ）。
+ */
+const SEISAN_ドロアの名 = ['釣銭準備金', '現金売上', '入金', '出金', '万券', '現金有高', '理論有高', '過不足'];
+function seisan明細の終わり(lines, から) {
+  let ドロアの後 = false;
+  for (let i = から; i < lines.length; i++) {
+    const p = cashPlain(lines[i]);
+    if (SEISAN_ドロアの名.some((w) => p.includes(w))) return i;
+    if (seisanMarkOf(lines[i]) === 'drawer') { ドロアの後 = true; continue; }
+    if (ドロアの後 && seisanMoneyOf(lines[i]) !== null && !/点/.test(p)) return i;
+  }
+  return lines.length;
+}
+
+function seisanDetailRows(lines, から, まで = lines.length) {
   const 名前 = [];
   const 金額 = [];
   const 当たる = (line) => {
@@ -2533,7 +2560,7 @@ function seisanDetailRows(lines, から) {
   };
   let 最後の金 = -1;
   const 名の場所 = [];
-  for (let i = から; i < lines.length; i++) {
+  for (let i = から; i < まで; i++) {
     const f = 当たる(lines[i]);
     const 金 = seisanMoneyOf(lines[i]);
     if (f) {
@@ -2678,7 +2705,8 @@ function parseSeisan(text) {
       if (seisanMoneyOf(lines[i]) !== null) 明細から = i + 1;
     }
   }
-  Object.assign(v, seisanDetailRows(lines, 明細から));
+  // ★明細はドロアの欄の手前までです（2026-11-30。seisan明細の終わり）
+  Object.assign(v, seisanDetailRows(lines, 明細から, seisan明細の終わり(lines, 明細から)));
 
   /* ③ 総売上・純売上
      ★OCRで「総売上」の総が落ち、「純売上」が「純亮上」になっていました。
