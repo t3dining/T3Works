@@ -577,6 +577,17 @@ a.task-card { text-decoration: none; box-sizing: border-box; }
   color: color-mix(in srgb, var(--ng) 88%, var(--text));
   font-weight: 700;
 }
+/* まだサーバーへ送れていない提出（2026-12-01、クローズ・ko-dai さんの指示）。
+   ★緑にしないための形です。色は新しく作らず、上の帯（.sync-warn.is-waiting）と同じ「待っている」色にそろえます */
+.submit-card.is-unsent {
+  border-color: color-mix(in srgb, #d98324 45%, var(--line));
+  background: color-mix(in srgb, #d98324 10%, var(--surface));
+}
+.submit-card.is-unsent .submit-card__mark { color: color-mix(in srgb, #b4631a 85%, var(--text)); }
+.submit-card__unsent {
+  display: block; margin-top: 7px; font-size: 12.5px; line-height: 1.6; font-weight: 700;
+  color: color-mix(in srgb, #b4631a 85%, var(--text));
+}
 .submit-card__ready  { font-size: 13.5px; font-weight: 700; color: var(--ok); }
 .submit-card__remain { font-size: 14px; font-weight: 700; color: var(--ng); }
 .submit-card__meta   { font-size: 12px; color: var(--text-sub); font-variant-numeric: tabular-nums; }

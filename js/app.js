@@ -21197,6 +21197,8 @@ async function init() {
     Sync.onChange = () => {
       renderSyncStatus();
       renderSyncWarn();
+      // ★送れたら、提出の札を琥珀色 → 緑に描き直す（クローズ。2026-12-01）
+      if (typeof 提出の札を描き直す === 'function') 提出の札を描き直す();
       if (Sync.needStaffCode && !番号を聞いた
           && el.pinModal.classList.contains('is-hidden')) {
         番号を聞いた = true;
