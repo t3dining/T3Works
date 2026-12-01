@@ -9239,6 +9239,39 @@ function renderTrainManual(manual) {
 /* ------------------------------------------------------------
  *  提出（全項目チェックで押せる）
  * ---------------------------------------------------------- */
+
+/**
+ * その日の提出が、まだ端末の送信箱に残っているか（＝サーバーへ送れていない）
+ *
+ * ★送信箱は localStorage にあるので、**アプリを閉じて開き直しても残ります。**
+ *   提出は js/sync.js の hookStore で `{ t: 'submit', k: '店舗id/YYYY-MM-DD' }` の形で積まれ、
+ *   送れたら送信箱から取り除かれます。
+ * ★共有していない端末では、Sync.enqueue が何も積まないので、いつも false です。
+ */
+function 提出がまだ送信箱にある(storeId, dateStr) {
+  if (typeof Sync === 'undefined' || typeof Sync.outbox !== 'function') return false;
+  const key = `${storeId}/${dateStr}`;
+  return Sync.outbox().some((op) => op && op.t === 'submit' && op.k === key);
+}
+
+/**
+ * 提出の札だけを描き直す（送れたら 琥珀色 → 緑）
+ *
+ * ★裏で送れたとき、同期は Sync.onChange を呼びます（js/app.js の「起動」＝本部の持ち物）。
+ *   そこから呼んでもらうための口です。**クローズの日別画面を開いているときだけ**描き直します。
+ * ★チェックの一覧は描き直しません。打っている申し送りや、見ている位置を動かさないためです。
+ */
+function 提出の札を描き直す() {
+  if (!el.viewDay || el.viewDay.classList.contains('is-hidden')) return;
+  if (!state.storeId || !state.d) return;
+  const dateStr = ymd(state.y, state.m, state.d);
+  const rec = Store.getDay(state.storeId, dateStr);
+  const closed = closedOn(state.storeId, state.d);
+  const showList = !closed || hasAnyData(rec);
+  const items = selectedDayItems();
+  renderSubmit(closed, showList, dateStr, rec, items, countDone(rec, items));
+}
+
 function renderSubmit(closed, showList, dateStr, rec, items, done) {
   // 定休日で項目を出していない日は提出そのものが不要
   el.submitCard.classList.toggle('is-hidden', !showList);
@@ -9255,7 +9288,16 @@ function renderSubmit(closed, showList, dateStr, rec, items, done) {
   // 送っているあいだは、ボタンを引っこめて「送信中…」だけにします
   const sending = state.sending === `${state.storeId}/${dateStr}`;
 
-  el.submitCard.classList.toggle('is-submitted', submitted && !sending);
+  /* ★提出を押したが、まだサーバーへ送れていないあいだは、緑の「提出済み」にしません
+       （2026-12-01、ko-dai さんの指示・全店舗）。
+       2026-11-30、バグるで「22:30に出したのに、23:30に未提出の知らせが来た」ことがありました。
+       端末は「提出済み」と出し、サーバーは「未提出」と答える。どちらも嘘ではありませんが、現場から見れば誤報です。
+       ★見るのは端末の送信箱です。前の赤い行（state.sendError）は画面の記憶だけにあり、
+         **アプリを閉じると消えて、緑の「提出済み」だけが残っていました。** */
+  const unsent = submitted && !sending && 提出がまだ送信箱にある(state.storeId, dateStr);
+
+  el.submitCard.classList.toggle('is-submitted', submitted && !sending && !unsent);
+  el.submitCard.classList.toggle('is-unsent', unsent);
   el.submitCard.classList.toggle('is-sending', sending);
   el.submitBtn.classList.toggle('is-hidden', submitted || sending);
   el.unsubmitBtn.classList.toggle('is-hidden', !submitted || sending);
@@ -9270,11 +9312,14 @@ function renderSubmit(closed, showList, dateStr, rec, items, done) {
 
   if (submitted) {
     const t = new Date(rec.submittedAt);
-    el.submitStatus.innerHTML =
-      `<span class="submit-card__mark">提出済み</span>` +
-      `<span class="submit-card__meta">${t.getMonth() + 1}/${t.getDate()} ` +
-      `${pad2(t.getHours())}:${pad2(t.getMinutes())}` +
-      `${rec.submittedBy ? '　' + rec.submittedBy : ''}</span>`;
+    const いつ = `${t.getMonth() + 1}/${t.getDate()} ${pad2(t.getHours())}:${pad2(t.getMinutes())}`;
+    const だれ = rec.submittedBy ? '　' + rec.submittedBy : '';
+    // ★「いつ」は端末で押した時刻です。サーバーに届いた時刻ではありません
+    el.submitStatus.innerHTML = unsent
+      ? `<span class="submit-card__mark">まだ送れていません</span>`
+        + `<span class="submit-card__meta">${いつ} に提出を押しました${だれ}</span>`
+      : `<span class="submit-card__mark">提出済み</span>`
+        + `<span class="submit-card__meta">${いつ}${だれ}</span>`;
   } else if (canSubmit) {
     el.submitStatus.innerHTML = '<span class="submit-card__ready">全項目チェック済みです</span>';
   } else if (remain > 0) {
@@ -9287,11 +9332,19 @@ function renderSubmit(closed, showList, dateStr, rec, items, done) {
       '<span class="submit-card__meta">上の「担当者」から選ぶと提出できます</span>';
   }
 
-  // 送れなかったときは、押したその場で分かるようにします
+  // 送れていないわけと、どうすれば送られるか
   // （上の帯にも出ますが、目は提出ボタンのあたりにあるためです）
-  if (submitted && state.sendError && state.sendErrorKey === `${state.storeId}/${dateStr}`) {
+  /* ★出すのは、送信箱に残っているときだけです。
+       提出は、サーバーに断られても送信箱から捨てません（js/sync.js の _dropAdminOps が submit を外しています）。
+       送信箱から消えるのは**送れたときだけ**なので、「送信箱にはないのに、わけだけある」は
+       「押したときは15秒で送れず（Sync.waitSent）、そのあと裏で送れた」です。
+       わけ（state.sendError）は送れても画面の記憶に残るので、ここで出すと
+       **緑の「提出済み」の下に「まだ送れていません」が出ます**（2026-12-01、本部が見つけました）。 */
+  if (unsent) {
+    // ★わけは、押したその画面のあいだだけ分かります。閉じて開き直したあとは、わけは出ません
+    const この日のわけ = state.sendError && state.sendErrorKey === `${state.storeId}/${dateStr}` ? state.sendError : '';
     el.submitStatus.innerHTML +=
-      `<span class="submit-card__failed">まだ送れていません：${state.sendError}<br>`
+      `<span class="submit-card__unsent">${この日のわけ ? この日のわけ + '<br>' : ''}`
       + 'この端末には残っています。電波の届くところでアプリを開いておくと、自動で送られます。</span>';
   }
 }
