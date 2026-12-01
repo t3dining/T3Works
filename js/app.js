@@ -9270,6 +9270,9 @@ function 提出の札を描き直す() {
   const showList = !closed || hasAnyData(rec);
   const items = selectedDayItems();
   renderSubmit(closed, showList, dateStr, rec, items, countDone(rec, items));
+  // ★週間掃除の提出カードも同じ画面に出るので、一緒に描き直します（送れたら 琥珀色 → 緑）。
+  //   2026-12-01、週間掃除。クローズの見出しの中ですが、この1行に限りクローズの了承ずみ（決裁.md）
+  if (typeof renderWeekSubmit === 'function') renderWeekSubmit(dateStr);
 }
 
 function renderSubmit(closed, showList, dateStr, rec, items, done) {
@@ -13926,11 +13929,19 @@ function renderPeriodCard(storeId, week) {
   el.periodCount.textContent = `${st.done} / ${st.total} マス` +
     (st.total === 0 ? '' : remain === 0 ? '　全て済んでいます' : `　残り ${remain} マス`);
 
-  el.periodCard.classList.toggle('is-submitted', submitted);
+  // ★まだサーバーへ送れていない提出は、緑の「提出済み」にしません（2026-12-01。提出の札と同じ）
+  const unsent = submitted && weekSubmitUnsent(storeId, u.key);
+  el.periodCard.classList.toggle('is-submitted', submitted && !unsent);
 
   // 提出はクローズのページで行うので、ここではいつ提出できるかだけ案内します
   const last = u.last;
-  if (submitted) {
+  if (unsent) {
+    const d = new Date(st.submittedAt);
+    el.periodWhen.textContent =
+      `まだ送れていません（${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())} に提出を押しました`
+      + `${st.submittedBy ? '　' + st.submittedBy : ''}）。電波の届くところでアプリを開いておくと、自動で送られます`;
+    el.periodWhen.classList.remove('is-done');
+  } else if (submitted) {
     const d = new Date(st.submittedAt);
     el.periodWhen.textContent =
       `提出済み　${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}` +
@@ -13978,10 +13989,17 @@ function renderWeekSubmit(dateStr) {
   el.weekSubmitRate.classList.toggle('is-full', st.rate === 100);
 
   const sending = state.sending === `${state.storeId}/${u.key}`;
-  el.weekSubmitCard.classList.toggle('is-submitted', submitted && !sending);
+  /* ★提出を押したが、まだサーバーへ送れていないあいだは、緑の「提出済み」にしません
+       （2026-12-01。クローズの提出の札と同じ形。ko-dai さんと決めた順番でクローズのあとに直しました）。
+       見るのは端末の送信箱です（weekSubmitUnsent）。閉じて開き直しても残るので、琥珀色のまま残ります */
+  const unsent = submitted && !sending && weekSubmitUnsent(storeId, u.key);
+  el.weekSubmitCard.classList.toggle('is-submitted', submitted && !sending && !unsent);
+  el.weekSubmitCard.classList.toggle('is-unsent', unsent);
   el.weekSubmitCard.classList.toggle('is-sending', sending);
   el.periodSubmit.classList.toggle('is-hidden', submitted || sending);
   el.periodDone.classList.toggle('is-hidden', !submitted || sending);
+  weekDoneLabel(unsent);
+  weekUnsentNote(null);
 
   if (sending) {
     el.weekSubmitRate.innerHTML =
@@ -13991,13 +14009,66 @@ function renderWeekSubmit(dateStr) {
 
   if (submitted) {
     const d = new Date(st.submittedAt);
-    el.periodDoneMeta.textContent =
-      `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}` +
-      `${st.submittedBy ? '　' + st.submittedBy : ''}　達成率 ${st.rate}%`;
+    // ★「いつ」は端末で押した時刻です。サーバーに届いた時刻ではありません
+    const いつ = `${d.getMonth() + 1}/${d.getDate()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    const だれ = st.submittedBy ? '　' + st.submittedBy : '';
+    el.periodDoneMeta.textContent = unsent
+      ? `${いつ} に提出を押しました${だれ}　達成率 ${st.rate}%`
+      : `${いつ}${だれ}　達成率 ${st.rate}%`;
+    /* 送れていないわけと、どうすれば送られるか。★琥珀色のときだけ出します。
+       提出は断られても送信箱から捨てないので、送信箱から消えた＝送れた、です。
+       わけ（state.sendError）は送れても画面の記憶に残るので、緑の下に出すと
+       「提出済み」と「まだ送れていません」が並びます（クローズで本部が見つけたこと） */
+    if (unsent) {
+      weekUnsentNote(state.sendError && state.sendErrorKey === `${storeId}/${u.key}` ? state.sendError : '');
+    }
   } else {
     fillStaffOptions(el.periodStaff, st.staff);
     refreshPeriodSubmitBtn();
   }
+}
+
+/**
+ * 週間掃除の提出が、まだ端末の送信箱に残っているか（＝サーバーへ送れていない）
+ *
+ * クローズの 提出がまだ送信箱にある を、週間掃除の行の名前（W<期の1週目>・M<YYYY-MM>）で呼びます。
+ * 週間掃除の提出も、送信箱には `店舗id/W…`・`店舗id/M…` の形で積まれるので、同じ探し方で当たります。
+ * ★クローズは「名前を変えるときは先に知らせる」と約束してくれています。test_weekly.js が名前を見張ります
+ */
+function weekSubmitUnsent(storeId, key) {
+  return typeof 提出がまだ送信箱にある === 'function' && 提出がまだ送信箱にある(storeId, key);
+}
+
+/**
+ * 提出の札の「提出済み」の文字（index.html の #periodDone の中）を、
+ * 送れていないあいだは琥珀色の「まだ送れていません」に替えます（.submit-card.is-unsent .submit-card__mark）
+ */
+function weekDoneLabel(unsent) {
+  const 札 = el.periodDone.querySelector('[data-week-done]') || el.periodDone.querySelector('.submit-card__ready');
+  if (!札) return;
+  札.dataset.weekDone = '1';
+  札.className = unsent ? 'submit-card__mark' : 'submit-card__ready';
+  札.textContent = unsent ? 'まだ送れていません' : '提出済み';
+}
+
+/**
+ * 「この端末には残っています…」の行。why が null なら取り除きます。
+ * ★出し入れの CSS（隠すクラス）がないので、要るときだけ作って、要らないときは取り除きます。
+ *   わけは人の目に触れる文なので、innerHTML ではなく文字として入れます
+ */
+function weekUnsentNote(why) {
+  const 前の = document.getElementById('weekSubmitUnsent');
+  if (前の) 前の.remove();
+  if (why === null) return;
+  const note = document.createElement('span');
+  note.id = 'weekSubmitUnsent';
+  note.className = 'submit-card__unsent';
+  if (why) {
+    note.appendChild(document.createTextNode(why));
+    note.appendChild(document.createElement('br'));
+  }
+  note.appendChild(document.createTextNode('この端末には残っています。電波の届くところでアプリを開いておくと、自動で送られます。'));
+  el.periodDone.insertAdjacentElement('afterend', note);
 }
 
 /**
