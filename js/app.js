@@ -7164,7 +7164,7 @@ function cashNippouRowsFor(storeId) {
     { key: 'gurunavi', name: 'ぐるなびポイント', もと: 'gurunavi' },
     { key: 'tabelog', name: '食べログポイント', もと: 'tabelog' },
     { key: 'ticketA', name: '西町商品券', もと: 'ticketA' },
-    { key: 'ticketB', name: 'プレミアム商品券', もと: 'ticketB' },
+    { key: 'ticketB', name: 'キタマチチケット', もと: 'ticketB' },     // ★2026-12-07 まで「プレミアム商品券」
     { key: 'ticketC', name: 'プレミアム商品券デジタル', もと: 'ticketC' },
     { key: 'rocket', name: 'ロケットナウ', もと: 'rocket' },
     { key: 'kake', name: '売掛金', もと: 'kake' },
