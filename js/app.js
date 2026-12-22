@@ -2444,7 +2444,7 @@ function cashWroteKey(name, col) { return `${name}|${col}`; }
 
 /** その日、アプリが最後に書いた数 */
 function cashWroteOf(storeId, dateStr) {
-  return cashHandOf(storeId, dateStr).wrote || {};
+  return nippou覚えの名をそろえる(storeId, cashHandOf(storeId, dateStr).wrote || {});
 }
 
 /** 前の覚え書きに、今書いた数を足します（数にならないものは入れません） */
@@ -3323,7 +3323,7 @@ function journal消す欄(storeId, dateStr, 組) {
   const 空 = (v) => v === undefined || v === null || String(v).trim() === '';
   if (組.indexOf('journal') >= 0) {
     journal行の数(storeId).forEach((x) => {
-      const 名 = NIPPOU_LABELS[x.row.key];
+      const 名 = x.row.name;          // ★店舗によってちがう名前もあるので、行の名前をそのまま使います
       if (x.書かない || (x.row.手 && x.紙 === null)) 足す(名, 名);
     });
   }
@@ -3663,9 +3663,9 @@ async function journal大将の押した(e) {
 function cash日報の行(storeId) {
   const 手 = journal手で入れる行(storeId);
   const 行 = [];
-  const 足す = (key, plain) => 行.push({ key, name: NIPPOU_LABELS[key], ...(plain ? { plain: true } : {}) });
+  const 足す = (key, plain) => 行.push({ key, name: nippou行の名(storeId, key), ...(plain ? { plain: true } : {}) });
   // ★人が入れる行には印を付けます。読めなかったときの赤い「—」と見分けるためです
-  const 手で足す = (key) => { if (手.indexOf(key) >= 0) 行.push({ key, name: NIPPOU_LABELS[key], 手: true }); };
+  const 手で足す = (key) => { if (手.indexOf(key) >= 0) 行.push({ key, name: nippou行の名(storeId, key), 手: true }); };
   足す('cash');
   足す('credit');
   if (journalPointOk(storeId)) 足す('point');
@@ -4454,7 +4454,7 @@ function journal日報に書いていない日(storeId, y, m, d) {
  */
 function journal書いた記録(store, dateStr) {
   const 手 = cashHandOf(store, dateStr);
-  const wrote = 手.wrote || {};
+  const wrote = cashWroteOf(store, dateStr);
   const 五つの名 = cash日報の行(store).map((r) => r.name);
   const 名たち = Object.keys(wrote);
   const 五つ = 名たち.some((n) => 五つの名.indexOf(n) >= 0);
@@ -5747,7 +5747,7 @@ function nippouSend() {
     // ★引くものがある行（現金売上・クレジット）は、答えではなく
     //   **引き算の式**を入れます。nippouCalc() の方で作ります
     if ((NIPPOU_MINUS[r.key] || []).length) return;
-    if (n[r.key] !== null && n[r.key] !== undefined) values[NIPPOU_LABELS[r.key]] = n[r.key];
+    if (n[r.key] !== null && n[r.key] !== undefined) values[r.name] = n[r.key];
   });
   if (NIPPOU_WRITE_DELIVERY) {
     // ★計算式で入れたものは、計算式のまま日報へ渡します。
@@ -5790,7 +5790,7 @@ function nippouCalc() {
   journal行の数(state.storeId).forEach((x) => {
     if (!x.引く.length) return;
     if (x.紙 === null || x.書かない) return;
-    calc[NIPPOU_LABELS[x.row.key]] = {
+    calc[x.row.name] = {
       base: x.紙,                                        // 紙の数（手で直した数か、確かめの通った読み取り）
       minus: x.引く.map((k) => NIPPOU_LABELS[k]),         // 引く行の「名前」
     };
@@ -6161,7 +6161,7 @@ function seisanPartData() {
   journal行の数(state.storeId).forEach((x) => {
     if (x.紙 === null) return;             // 検算に守られていない数は入れません
     if (x.書かない) return;                // ★0円は書きません
-    values[NIPPOU_LABELS[x.row.key]] = x.紙;
+    values[x.row.name] = x.紙;
   });
   return { values, calc: {}, extra: [] };
 }
@@ -6179,7 +6179,7 @@ function nippouPartData(part) {
       if (x.引く.length) return;                 // 式で入れる分は calc へ
       if (x.紙 === null) return;
       if (x.書かない) return;                    // ★0円は書きません
-      values[NIPPOU_LABELS[x.row.key]] = x.入れる;
+      values[x.row.name] = x.入れる;
     });
     return { values, calc: nippouCalc(), extra: [] };
   }
@@ -6358,7 +6358,7 @@ async function nippouWritePart(part, btn) {
   // ★手で直した数は、押す前の確かめの画面でも分かるようにします
   const 手の名 = 組.indexOf('journal') >= 0
     ? journal行の数(state.storeId).filter((x) => x.手入力 && x.紙 !== null)
-      .map((x) => NIPPOU_LABELS[x.row.key])
+      .map((x) => x.row.name)
     : [];
   const ok = await askConfirm({
     // ★書き先を、押す前にも出します。テスト用なら、そう書きます
@@ -7062,7 +7062,7 @@ function 日報に書いた値を残す(店, dateStr, values, extra, calc, 消�
   // ★wroteAt … 日報に書けた時刻（2026-10-01）。日報の日ごとの数を「書く前に読んだ」のかを見分けるため（journal書いた記録）
   // ★消した … 日報からも空にした欄（GAS の返事の 消した。2026-11-04）
   Store.setItem(店, dateStr, CASH_HAND, {
-    value: { ...手, wrote: cashWrote足す(手.wrote, values, extra, calc, 消した), wroteAt: new Date().toISOString() },
+    value: { ...手, wrote: cashWrote足す(cashWroteOf(店, dateStr), values, extra, calc, 消した), wroteAt: new Date().toISOString() },
   });
 }
 
@@ -7164,7 +7164,7 @@ function cashNippouRowsFor(storeId) {
     { key: 'gurunavi', name: 'ぐるなびポイント', もと: 'gurunavi' },
     { key: 'tabelog', name: '食べログポイント', もと: 'tabelog' },
     { key: 'ticketA', name: '西町商品券', もと: 'ticketA' },
-    { key: 'ticketB', name: 'キタマチチケット', もと: 'ticketB' },     // ★2026-12-07 まで「プレミアム商品券」
+    { key: 'ticketB', name: 'プレミアム商品券', もと: 'ticketB' },
     { key: 'ticketC', name: 'プレミアム商品券デジタル', もと: 'ticketC' },
     { key: 'rocket', name: 'ロケットナウ', もと: 'rocket' },
     { key: 'kake', name: '売掛金', もと: 'kake' },
